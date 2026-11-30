@@ -16,6 +16,7 @@ import json
 import math
 import re
 import socket
+import sys
 import threading
 import urllib.parse
 
@@ -577,7 +578,18 @@ def create_bridge_server(listen_host: str = '127.0.0.1', listen_port: int = 1876
     return server
 
 
+def _configure_stdio_utf8():
+    """确保在 Windows 非 UTF-8 控制台下输出中文不抛出 UnicodeEncodeError"""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, 'reconfigure'):
+            try:
+                stream.reconfigure(encoding='utf-8', errors='replace')
+            except Exception:
+                pass
+
+
 def main():
+    _configure_stdio_utf8()
     parser = argparse.ArgumentParser(description='GNSS 串口服务器 TCP/UDP 本地桥接代理')
     parser.add_argument('--host', default='127.0.0.1', help='监听地址，默认 127.0.0.1')
     parser.add_argument('--port', type=int, default=18765, help='监听端口，默认 18765')
