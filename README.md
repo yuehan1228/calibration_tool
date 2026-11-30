@@ -85,7 +85,15 @@ python app.py
 python gnss_bridge.py
 ```
 
-在无 Python 环境的 Windows 电脑上，可提前用 PyInstaller 打包为单文件 `.exe`：
+在无 Python 环境的 Windows 电脑上，可直接使用 GitHub Releases 自动构建发布的单文件 `.exe`：
+
+- **固定下载地址**：`https://github.com/yuehan1228/calibration_tool/releases/latest/download/gnss_bridge.exe`
+- **自动打包触发**（[`.github/workflows/release-gnss-bridge.yml`](.github/workflows/release-gnss-bridge.yml)）：
+  - 推送 `v*` 版本标签（如 `git tag v1.0.0 && git push origin v1.0.0`）自动创建对应版本 Release；
+  - 修改 `gnss_bridge.py` 推送到 `master` 分支自动更新 `gnss-bridge-latest` Release；
+  - 或在 GitHub 仓库 **Actions → Build and Release GNSS Bridge (.exe) → Run workflow** 手动触发。
+
+也可在本机 Windows 环境下手动打包：
 
 ```bash
 pip install pyinstaller

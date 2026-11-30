@@ -1,0 +1,124 @@
+name: Build and Release GNSS Bridge (.exe)
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release 标签名（留空则更新 gnss-bridge-latest）'
+        required: false
+        default: 'gnss-bridge-latest'
+
+permissions:
+  contents: write
+
+jobs:
+  check-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.filter.outputs.should_build }}
+    steps:
+      - name: Checkout repository
+        if: github.event_name == 'push' && github.ref_type == 'branch'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check whether bridge files changed
+        id: filter
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" || "${{ github.ref_type }}" == "tag" ]]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          before="${{ github.event.before }}"
+          if [[ -z "$before" || "$before" == "0000000000000000000000000000000000000000" ]] || ! git cat-file -e "${before}^{commit}" 2>/dev/null; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if git diff --name-only "$before" "${{ github.sha }}" | grep -Eq '^(gnss_bridge\.py|\.github/workflows/release-gnss-bridge\.yml)$'; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-and-release:
+    needs: check-changes
+    if: needs.check-changes.outputs.should_build == 'true'
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller
+
+      - name: Verify gnss_bridge.py syntax
+        run: python -m py_compile gnss_bridge.py
+
+      - name: Build gnss_bridge.exe
+        run: pyinstaller --onefile --console --name gnss_bridge gnss_bridge.py
+
+      - name: Smoke test built executable
+        run: .\dist\gnss_bridge.exe --help
+
+      - name: Generate SHA256 checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash -Path .\dist\gnss_bridge.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  gnss_bridge.exe" | Out-File -FilePath .\dist\gnss_bridge.exe.sha256 -Encoding ascii
+          Get-Content .\dist\gnss_bridge.exe.sha256
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gnss_bridge-windows
+          path: |
+            dist/gnss_bridge.exe
+            dist/gnss_bridge.exe.sha256
+
+      - name: Publish to GitHub Releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          if ('${{ github.ref_type }}' -eq 'tag') {
+            $tag = '${{ github.ref_name }}'
+          } elseif ('${{ github.event_name }}' -eq 'workflow_dispatch' -and '${{ inputs.tag_name }}'.Trim() -ne '') {
+            $tag = '${{ inputs.tag_name }}'.Trim()
+          } else {
+            $tag = 'gnss-bridge-latest'
+          }
+
+          Write-Host "Publishing release for tag: $tag"
+          $notes = "GNSS 串口服务器 TCP/UDP 本地桥接代理（Windows 单文件免安装版）。`n`n下载后直接双击运行 ``gnss_bridge.exe``，默认监听 ``127.0.0.1:18765``。`n`nCommit: ${{ github.sha }}"
+
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag dist/gnss_bridge.exe dist/gnss_bridge.exe.sha256 --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release edit $tag --notes $notes --latest
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            gh release create $tag dist/gnss_bridge.exe dist/gnss_bridge.exe.sha256 `
+              --title "GNSS 本地桥接代理 ($tag)" `
+              --notes $notes `
+              --latest
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
