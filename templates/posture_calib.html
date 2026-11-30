@@ -20,6 +20,36 @@
         <p class="hint">上传回转（slewing）和俯仰（luffing）数据，计算回转中心、顶部天线高度和回转半径。</p>
 
         <form id="postureForm" enctype="multipart/form-data">
+            <!-- 天线选择 -->
+            <section class="section">
+                <h2>天线选择</h2>
+
+                <div class="form-row">
+                    <label for="antenna_count">天线数量:</label>
+                    <select id="antenna_count" name="antenna_count">
+                        <option value="1">1 个天线</option>
+                        <option value="2">2 个天线</option>
+                        <option value="3">3 个天线</option>
+                        <option value="4" selected>4 个天线</option>
+                        <option value="5">5 个天线</option>
+                        <option value="6">6 个天线</option>
+                        <option value="7">7 个天线</option>
+                        <option value="8">8 个天线</option>
+                    </select>
+                </div>
+
+                <div class="form-row">
+                    <label for="xy_ant">选择用于计算回转中心 X、Y 的天线:</label>
+                    <select name="xy_ant" id="xy_ant"></select>
+                </div>
+
+                <div class="form-row">
+                    <label>选择用于计算回转中心 Z 的天线（可多选）:</label>
+                    <div class="checkbox-group" id="z_ants_group"></div>
+                    <span class="hint">单个天线：取其俯仰中心 Z 值。多个天线：取平均值。</span>
+                </div>
+            </section>
+
             <!-- 数据格式 -->
             <section class="section">
                 <h2>数据格式</h2>
@@ -77,36 +107,6 @@
  [ 5.90e-01  6.27e-01 -5.07e-01 -9.53e+03]
  [-4.44e-01  7.77e-01  4.44e-01 -6.37e+06]
  [ 0.00e+00  0.00e+00  0.00e+00  1.00e+00]]"></textarea>
-                </div>
-            </section>
-
-            <!-- 天线选择 -->
-            <section class="section">
-                <h2>天线选择</h2>
-
-                <div class="form-row">
-                    <label for="antenna_count">天线数量:</label>
-                    <select id="antenna_count" name="antenna_count">
-                        <option value="1">1 个天线</option>
-                        <option value="2">2 个天线</option>
-                        <option value="3">3 个天线</option>
-                        <option value="4" selected>4 个天线</option>
-                        <option value="5">5 个天线</option>
-                        <option value="6">6 个天线</option>
-                        <option value="7">7 个天线</option>
-                        <option value="8">8 个天线</option>
-                    </select>
-                </div>
-
-                <div class="form-row">
-                    <label for="xy_ant">选择用于计算回转中心 X、Y 的天线:</label>
-                    <select name="xy_ant" id="xy_ant"></select>
-                </div>
-
-                <div class="form-row">
-                    <label>选择用于计算回转中心 Z 的天线（可多选）:</label>
-                    <div class="checkbox-group" id="z_ants_group"></div>
-                    <span class="hint">单个天线：取其俯仰中心 Z 值。多个天线：取平均值。</span>
                 </div>
             </section>
 

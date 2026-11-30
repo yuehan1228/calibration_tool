@@ -103,3 +103,4 @@ def test_pages_generic_title_and_antenna_count_selector():
     assert 'id="antenna_count"' in posture_html
     assert '固定端右侧' not in posture_html
     assert '顶部天线</option>' not in posture_html
+    assert posture_html.index('<h2>天线选择</h2>') < posture_html.index('<h2>数据格式</h2>')
