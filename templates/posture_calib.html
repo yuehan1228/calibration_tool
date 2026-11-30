@@ -37,13 +37,33 @@
                 <h2>数据文件</h2>
                 <div class="form-row">
                     <label>回转数据文件 (slewing):</label>
-                    <input type="file" name="slewing_file" accept=".csv,.txt" required>
+                    <input type="file" name="slewing_file" id="slewing_file" accept=".csv,.txt" required>
                     <span class="hint" id="slewing_hint">不同回转角度下的 GNSS 数据，列包含 Ant1_lat, Ant1_lon, Ant1_alt, ...</span>
+                    <div class="serial-capture-bar">
+                        <button type="button" class="btn-sm btn-serial" id="serial_slewing_btn">串口采集回转数据</button>
+                        <span class="hint" style="margin:0;">写入当前选中的 XY 天线 (<strong id="serial_slewing_ant_label">Ant2</strong>)</span>
+                        <span class="serial-capture-badge" id="serial_slewing_badge" style="display:none;"></span>
+                        <button type="button" class="btn-sm" id="serial_slewing_dl_btn" style="display:none;">下载 CSV</button>
+                        <button type="button" class="btn-sm btn-danger-sm" id="serial_slewing_clear_btn" style="display:none;">清除</button>
+                    </div>
                 </div>
                 <div class="form-row">
                     <label>俯仰数据文件 (luffing):</label>
-                    <input type="file" name="luffing_file" accept=".csv,.txt" required>
+                    <input type="file" name="luffing_file" id="luffing_file" accept=".csv,.txt" required>
                     <span class="hint" id="luffing_hint">不同俯仰角度下的 GNSS 数据，列格式同上</span>
+                    <div class="serial-capture-bar">
+                        <button type="button" class="btn-sm btn-serial" id="serial_luffing_btn">串口采集俯仰数据</button>
+                        <span class="hint" style="margin:0;">写入天线:</span>
+                        <select id="serial_luffing_ant" style="width:auto;padding:4px 8px;">
+                            <option value="Ant1">Ant1</option>
+                            <option value="Ant2">Ant2</option>
+                            <option value="Ant3" selected>Ant3</option>
+                            <option value="Ant4">Ant4</option>
+                        </select>
+                        <span class="serial-capture-badge" id="serial_luffing_badge" style="display:none;"></span>
+                        <button type="button" class="btn-sm" id="serial_luffing_dl_btn" style="display:none;">下载 CSV</button>
+                        <button type="button" class="btn-sm btn-danger-sm" id="serial_luffing_clear_btn" style="display:none;">清除</button>
+                    </div>
                 </div>
             </section>
 
@@ -150,10 +170,137 @@
         // 页面加载时初始化
         updateFormatVisibility();
 
+        // ===== 串口采集回转/俯仰数据序列 =====
+        const serialCaptures = {
+            slewing: null, // { ant, count, csvText }
+            luffing: null,
+        };
+
+        const xyAntSelect = document.getElementById('xy_ant');
+        const slewingAntLabel = document.getElementById('serial_slewing_ant_label');
+        const luffingAntSelect = document.getElementById('serial_luffing_ant');
+        const slewingInput = document.getElementById('slewing_file');
+        const luffingInput = document.getElementById('luffing_file');
+
+        function syncDefaultAntLabels() {
+            slewingAntLabel.textContent = xyAntSelect.value;
+            const checkedZ = document.querySelector('input[name^="z_ant_"]:checked');
+            if (checkedZ && !serialCaptures.luffing) {
+                luffingAntSelect.value = checkedZ.value;
+            }
+        }
+        xyAntSelect.addEventListener('change', syncDefaultAntLabels);
+        document.querySelectorAll('input[name^="z_ant_"]').forEach(cb => cb.addEventListener('change', syncDefaultAntLabels));
+        syncDefaultAntLabels();
+
+        function buildAntennaCsv(antName, items) {
+            const lines = [`${antName}_lat,${antName}_lon,${antName}_alt`];
+            for (const item of items) {
+                lines.push(`${item.lat.toFixed(9)},${item.lon.toFixed(9)},${item.alt.toFixed(4)}`);
+            }
+            return lines.join('\n') + '\n';
+        }
+
+        function updateCaptureUI(kind) {
+            const cap = serialCaptures[kind];
+            const inputEl = kind === 'slewing' ? slewingInput : luffingInput;
+            const badge = document.getElementById(`serial_${kind}_badge`);
+            const dlBtn = document.getElementById(`serial_${kind}_dl_btn`);
+            const clearBtn = document.getElementById(`serial_${kind}_clear_btn`);
+
+            if (cap) {
+                badge.textContent = `已串口采集 ${cap.count} 条 (${cap.ant})`;
+                badge.style.display = 'inline-block';
+                dlBtn.style.display = 'inline-block';
+                clearBtn.style.display = 'inline-block';
+                inputEl.required = false;
+            } else {
+                badge.style.display = 'none';
+                dlBtn.style.display = 'none';
+                clearBtn.style.display = 'none';
+                inputEl.required = true;
+            }
+        }
+
+        slewingInput.addEventListener('change', () => {
+            if (slewingInput.files.length > 0) {
+                serialCaptures.slewing = null;
+                updateCaptureUI('slewing');
+            }
+        });
+        luffingInput.addEventListener('change', () => {
+            if (luffingInput.files.length > 0) {
+                serialCaptures.luffing = null;
+                updateCaptureUI('luffing');
+            }
+        });
+
+        function openSeriesCapture(kind) {
+            const ant = kind === 'slewing' ? xyAntSelect.value : luffingAntSelect.value;
+            const kindText = kind === 'slewing' ? '回转数据' : '俯仰数据';
+            window.GnssStreamModal.open({
+                mode: 'series',
+                targetLabel: `${kindText} (${ant})`,
+                onApply({ items, meanUndo, updateUndo }) {
+                    serialCaptures[kind] = {
+                        ant,
+                        count: items.length,
+                        csvText: buildAntennaCsv(ant, items),
+                    };
+                    if (kind === 'slewing') slewingInput.value = '';
+                    else luffingInput.value = '';
+                    document.getElementById('gnss_format').value = 'wgs84';
+                    updateFormatVisibility();
+                    if (updateUndo && meanUndo !== null && meanUndo !== undefined) {
+                        document.querySelector('input[name="undo"]').value = meanUndo.toFixed(4);
+                    }
+                    updateCaptureUI(kind);
+                },
+            });
+        }
+
+        document.getElementById('serial_slewing_btn').addEventListener('click', () => openSeriesCapture('slewing'));
+        document.getElementById('serial_luffing_btn').addEventListener('click', () => openSeriesCapture('luffing'));
+
+        ['slewing', 'luffing'].forEach(kind => {
+            document.getElementById(`serial_${kind}_dl_btn`).addEventListener('click', () => {
+                const cap = serialCaptures[kind];
+                if (!cap) return;
+                const blob = new Blob([cap.csvText], { type: 'text/csv;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `serial_${kind}_${cap.ant}.csv`;
+                a.click();
+                URL.revokeObjectURL(url);
+            });
+            document.getElementById(`serial_${kind}_clear_btn`).addEventListener('click', () => {
+                serialCaptures[kind] = null;
+                updateCaptureUI(kind);
+            });
+        });
+
         document.getElementById('postureForm').addEventListener('submit', async function(e) {
             e.preventDefault();
 
+            if (serialCaptures.slewing || serialCaptures.luffing) {
+                document.getElementById('gnss_format').value = 'wgs84';
+                updateFormatVisibility();
+            }
+
             const formData = new FormData(this);
+            if (serialCaptures.slewing) {
+                formData.set(
+                    'slewing_file',
+                    new File([serialCaptures.slewing.csvText], 'serial_slewing.csv', { type: 'text/csv' })
+                );
+            }
+            if (serialCaptures.luffing) {
+                formData.set(
+                    'luffing_file',
+                    new File([serialCaptures.luffing.csvText], 'serial_luffing.csv', { type: 'text/csv' })
+                );
+            }
 
             // 收集选中的 Z 天线
             const checkedZ = document.querySelectorAll('input[name^="z_ant_"]:checked');
@@ -217,5 +364,7 @@
             document.getElementById('luffing_centers_result').innerHTML = luffingHtml;
         }
     </script>
+    {% include 'partials/gnss_stream_modal.html' %}
+    <script src="{{ url_for('static', filename='gnss_stream.js') }}"></script>
 </body>
 </html>

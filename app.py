@@ -1,12 +1,13 @@
 # app.py
 import os
 import numpy as np
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, render_template, request, jsonify, send_file
 from werkzeug.utils import secure_filename
 from core.parser import parse_coordinate_file, parse_wgs84_file
 from core.transform import transform_to_rot_center, transform_to_arm, transform_to_chute, parse_transform_matrix, transform_blh_array_to_ecef, transform_ecef_to_local, compute_local_axis_matrix
 from core.solver import estimate_rigid_transform, compute_error, iterative_rigid_transform
 from core.calibrator import compute_posture_params
+from core.gnss_stream import GnssStreamManager
 
 
 app = Flask(__name__)
@@ -15,6 +16,8 @@ app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 16MB max
 
 # 确保上传目录存在
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+
+gnss_stream_manager = GnssStreamManager()
 
 
 ALLOWED_EXTENSIONS = {'csv', 'txt'}
@@ -394,6 +397,54 @@ def calculate_points():
 
     except Exception as e:
         return jsonify({'error': str(e)}), 400
+
+
+@app.route('/api/gnss_stream/health', methods=['GET'])
+def gnss_stream_health():
+    return jsonify({'ok': True, 'mode': 'server', **gnss_stream_manager.get_status()})
+
+
+@app.route('/api/gnss_stream/connect', methods=['POST'])
+def gnss_stream_connect():
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({'error': '请求体必须为 JSON 格式'}), 400
+    try:
+        status = gnss_stream_manager.connect(
+            protocol=payload.get('protocol', 'tcp_client'),
+            host=payload.get('host', ''),
+            port=payload.get('port'),
+        )
+        return jsonify({'success': True, **status})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 400
+
+
+@app.route('/api/gnss_stream/disconnect', methods=['POST'])
+def gnss_stream_disconnect():
+    status = gnss_stream_manager.disconnect()
+    return jsonify({'success': True, **status})
+
+
+@app.route('/api/gnss_stream/poll', methods=['GET'])
+def gnss_stream_poll():
+    try:
+        after_seq = int(request.args.get('after_seq', 0))
+    except (TypeError, ValueError):
+        after_seq = 0
+    return jsonify(gnss_stream_manager.poll(after_seq=after_seq))
+
+
+@app.route('/api/gnss_stream/clear', methods=['POST'])
+def gnss_stream_clear():
+    status = gnss_stream_manager.clear()
+    return jsonify({'success': True, **status})
+
+
+@app.route('/download/gnss_bridge.py', methods=['GET'])
+def download_gnss_bridge():
+    bridge_path = os.path.join(app.root_path, 'gnss_bridge.py')
+    return send_file(bridge_path, as_attachment=True, download_name='gnss_bridge.py')
 
 
 if __name__ == '__main__':

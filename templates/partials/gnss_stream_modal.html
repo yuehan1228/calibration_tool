@@ -1,0 +1,114 @@
+<!-- 通用 TCP/UDP 串口 GNSS 读取弹窗 -->
+<div class="gnss-modal-backdrop" id="gnss_modal_backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="gnss_modal_title">
+    <div class="gnss-modal">
+        <div class="gnss-modal-header">
+            <div>
+                <h3 id="gnss_modal_title" style="margin:0;">串口 GNSS 数据读取</h3>
+                <span class="hint" id="gnss_modal_subtitle" style="margin:0;">支持 $GPGGA 与 #BESTPOSA 报文实时读取、暂停及多选填入</span>
+            </div>
+            <button type="button" class="btn-sm" id="gnss_modal_close_btn">关闭</button>
+        </div>
+
+        <!-- 1. 通道配置（适配 Render 云端部署） -->
+        <div class="gnss-modal-bar">
+            <div class="pcd-toolbar-group">
+                <label for="gnss_modal_channel" style="margin:0;font-weight:600;">读取通道:</label>
+                <select id="gnss_modal_channel">
+                    <option value="bridge">本地桥接（Render/局域网推荐）</option>
+                    <option value="server">服务端直连（本地运行/公网设备）</option>
+                </select>
+            </div>
+            <div class="pcd-toolbar-group" id="gnss_modal_bridge_group">
+                <span>桥接地址:</span>
+                <input type="text" id="gnss_modal_bridge_url" value="http://127.0.0.1:18765" style="width:185px;">
+                <button type="button" class="btn-sm" id="gnss_modal_check_bridge_btn">检测</button>
+                <a class="btn-sm" href="{{ url_for('download_gnss_bridge') }}" style="text-decoration:none;">下载 gnss_bridge.py</a>
+            </div>
+            <span class="gnss-status-pill" id="gnss_modal_bridge_status">未检测</span>
+        </div>
+        <div class="gnss-bridge-tip" id="gnss_modal_bridge_tip" style="display:none;">
+            云端 Render 无法直接访问内网串口服务器，请在现场电脑先运行 <code>python gnss_bridge.py</code>（或双击打包好的 <code>gnss_bridge.exe</code>），再点击下方连接。
+        </div>
+
+        <!-- 2. TCP / UDP 连接参数 -->
+        <div class="gnss-modal-bar">
+            <div class="pcd-toolbar-group">
+                <label for="gnss_modal_protocol" style="margin:0;font-weight:600;">协议:</label>
+                <select id="gnss_modal_protocol">
+                    <option value="tcp_client" selected>TCP 客户端（连接串口服务器）</option>
+                    <option value="udp">UDP 监听（接收推送）</option>
+                    <option value="tcp_server">TCP 服务端（等待设备连入）</option>
+                </select>
+            </div>
+            <div class="pcd-toolbar-group">
+                <span id="gnss_modal_host_label">设备 IP:</span>
+                <input type="text" id="gnss_modal_host" placeholder="192.168.1.100" style="width:140px;">
+            </div>
+            <div class="pcd-toolbar-group">
+                <span id="gnss_modal_port_label">端口:</span>
+                <input type="number" id="gnss_modal_port" min="1" max="65535" placeholder="9000" style="width:90px;">
+            </div>
+            <div class="pcd-toolbar-group">
+                <button type="button" class="btn-sm btn-primary-sm" id="gnss_modal_connect_btn">连接</button>
+                <button type="button" class="btn-sm btn-danger-sm" id="gnss_modal_disconnect_btn" disabled>断开</button>
+            </div>
+            <span class="gnss-status-pill" id="gnss_modal_conn_status">未连接</span>
+        </div>
+
+        <div id="gnss_modal_error" class="error-message" style="display:none;margin-top:0;margin-bottom:10px;padding:8px 12px;"></div>
+
+        <!-- 3. 数据流控制栏 -->
+        <div class="gnss-modal-bar" style="justify-content: space-between;">
+            <div class="pcd-toolbar-group">
+                <button type="button" class="btn-sm btn-primary-sm" id="gnss_modal_toggle_pause_btn">暂停刷新</button>
+                <button type="button" class="btn-sm" id="gnss_modal_clear_btn">清空列表</button>
+                <label class="checkbox-label" style="margin-left:6px;">
+                    <input type="checkbox" id="gnss_modal_only_valid" checked> 仅看有效 GNSS
+                </label>
+                <label class="checkbox-label">
+                    <input type="checkbox" id="gnss_modal_only_fixed"> 仅看 RTK 固定解
+                </label>
+            </div>
+            <div class="pcd-toolbar-group">
+                <button type="button" class="btn-sm" id="gnss_modal_select_all_btn">全选可见</button>
+                <button type="button" class="btn-sm" id="gnss_modal_unselect_all_btn">取消全选</button>
+                <span class="hint" id="gnss_modal_counter" style="margin:0;">接收 0 条</span>
+            </div>
+        </div>
+
+        <!-- 4. 实时数据表格 -->
+        <div class="gnss-table-wrap">
+            <table class="gnss-stream-table">
+                <thead>
+                    <tr>
+                        <th style="width:40px;">选</th>
+                        <th style="width:86px;">时间</th>
+                        <th style="width:140px;">报文 / 状态</th>
+                        <th style="width:115px;">纬度 B (°)</th>
+                        <th style="width:120px;">经度 L (°)</th>
+                        <th style="width:85px;">海拔 H (m)</th>
+                        <th style="width:80px;">高程差</th>
+                        <th>原始串口报文</th>
+                    </tr>
+                </thead>
+                <tbody id="gnss_modal_tbody">
+                    <tr>
+                        <td colspan="8" class="hint" style="padding:20px;">请配置 TCP / UDP 并点击“连接”开始接收串口数据</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- 5. 底部预览与确认填入 -->
+        <div class="gnss-modal-footer">
+            <div class="gnss-preview-box" id="gnss_modal_preview">请勾选一条或多条有效 GNSS 数据</div>
+            <div class="gnss-footer-actions">
+                <label class="checkbox-label" id="gnss_modal_undo_wrap">
+                    <input type="checkbox" id="gnss_modal_update_undo" checked> 同时更新页面高程差 undo
+                </label>
+                <button type="button" class="btn-sm btn-primary-sm" id="gnss_modal_apply_btn" disabled>确认填入</button>
+                <button type="button" class="btn-sm" id="gnss_modal_close_footer_btn">关闭（保持连接）</button>
+            </div>
+        </div>
+    </div>
+</div>

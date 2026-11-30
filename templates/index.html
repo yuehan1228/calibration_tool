@@ -503,6 +503,8 @@
             document.getElementById('error_details').innerHTML = errorHtml;
         }
     </script>
+    {% include 'partials/gnss_stream_modal.html' %}
+    <script src="{{ url_for('static', filename='gnss_stream.js') }}"></script>
     <script type="module" src="{{ url_for('static', filename='pcd_calib.js') }}"></script>
 </body>
 </html>

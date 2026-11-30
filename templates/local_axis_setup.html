@@ -24,7 +24,10 @@
                 <h2>参考点坐标</h2>
                 <p class="hint">P0 为坐标系原点，Px 为轴参考点，Py 定义 Y 轴方向（沿臂架方向），Pz 定义 Z 轴方向（竖直向上）</p>
 
-                <h3>P0 — 原点</h3>
+                <div class="heading-with-action">
+                    <h3>P0 — 原点</h3>
+                    <button type="button" class="btn-sm btn-serial" data-serial-point="p0" data-serial-label="P0 — 原点">串口读取</button>
+                </div>
                 <div class="form-grid">
                     <div class="form-row">
                         <label>纬度 B (°):</label>
@@ -40,7 +43,10 @@
                     </div>
                 </div>
 
-                <h3>Px — 轴参考点</h3>
+                <div class="heading-with-action">
+                    <h3>Px — 轴参考点</h3>
+                    <button type="button" class="btn-sm btn-serial" data-serial-point="px" data-serial-label="Px — 轴参考点">串口读取</button>
+                </div>
                 <div class="form-grid">
                     <div class="form-row">
                         <label>纬度 B (°):</label>
@@ -56,7 +62,10 @@
                     </div>
                 </div>
 
-                <h3>Py — Y 轴方向点（沿臂架）</h3>
+                <div class="heading-with-action">
+                    <h3>Py — Y 轴方向点（沿臂架）</h3>
+                    <button type="button" class="btn-sm btn-serial" data-serial-point="py" data-serial-label="Py — Y 轴方向点">串口读取</button>
+                </div>
                 <div class="form-grid">
                     <div class="form-row">
                         <label>纬度 B (°):</label>
@@ -72,7 +81,10 @@
                     </div>
                 </div>
 
-                <h3>Pz — Z 轴方向点（竖直向上）</h3>
+                <div class="heading-with-action">
+                    <h3>Pz — Z 轴方向点（竖直向上）</h3>
+                    <button type="button" class="btn-sm btn-serial" data-serial-point="pz" data-serial-label="Pz — Z 轴方向点">串口读取</button>
+                </div>
                 <div class="form-grid">
                     <div class="form-row">
                         <label>纬度 B (°):</label>
@@ -177,6 +189,28 @@
                 '<h4>numpy 格式（可直接复制）</h4>' +
                 '<pre>' + numpyStr + '</pre>';
         }
+
+        // 绑定 P0/Px/Py/Pz 串口读取按钮
+        document.querySelectorAll('[data-serial-point]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const prefix = btn.dataset.serialPoint;
+                const label = btn.dataset.serialLabel || prefix.toUpperCase();
+                window.GnssStreamModal.open({
+                    mode: 'point',
+                    targetLabel: label,
+                    onApply({ lat, lon, alt, undo, updateUndo }) {
+                        document.querySelector(`input[name="${prefix}_b"]`).value = lat.toFixed(9);
+                        document.querySelector(`input[name="${prefix}_l"]`).value = lon.toFixed(9);
+                        document.querySelector(`input[name="${prefix}_h"]`).value = alt.toFixed(4);
+                        if (updateUndo && undo !== null && undo !== undefined) {
+                            document.querySelector('input[name="undo"]').value = undo.toFixed(4);
+                        }
+                    },
+                });
+            });
+        });
     </script>
+    {% include 'partials/gnss_stream_modal.html' %}
+    <script src="{{ url_for('static', filename='gnss_stream.js') }}"></script>
 </body>
 </html>

@@ -640,6 +640,7 @@ function renderPointsTable() {
             <td><input type="number" step="0.0001" placeholder="海拔 H" value="${pt.blh[2]}" data-pt-field="blh2" data-pt-id="${pt.id}"></td>
             <td>${statusHtml}</td>
             <td>
+                <button type="button" class="btn-sm btn-serial" data-pt-serial="${pt.id}">串口</button>
                 <button type="button" class="btn-sm" data-pt-focus="${pt.id}">定位</button>
                 <button type="button" class="btn-sm btn-danger-sm" data-pt-del="${pt.id}">删除</button>
             </td>
@@ -682,6 +683,30 @@ dom.pointsTbody.addEventListener('change', (e) => {
 });
 
 dom.pointsTbody.addEventListener('click', (e) => {
+    const serialId = Number(e.target.dataset.ptSerial);
+    if (serialId) {
+        const pt = state.calibPoints.find(p => p.id === serialId);
+        if (pt && window.GnssStreamModal) {
+            window.GnssStreamModal.open({
+                mode: 'point',
+                targetLabel: `标定点 #${pt.id}`,
+                onApply({ lat, lon, alt, undo, updateUndo }) {
+                    pt.blh = [lat.toFixed(9), lon.toFixed(9), alt.toFixed(4)];
+                    pt.status = 'pending';
+                    pt.error = null;
+                    pt.removedRound = null;
+                    if (updateUndo && undo !== null && undo !== undefined) {
+                        const undoEl = document.getElementById('pcd_undo');
+                        if (undoEl) undoEl.value = undo.toFixed(4);
+                    }
+                    renderPointsTable();
+                    syncAllMarkers();
+                },
+            });
+        }
+        return;
+    }
+
     const focusId = Number(e.target.dataset.ptFocus);
     if (focusId) {
         const pt = state.calibPoints.find(p => p.id === focusId);
