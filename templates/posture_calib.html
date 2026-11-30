@@ -3,12 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>装船机标定</title>
+    <title>标定工具</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
     <div class="container">
-        <h1>装船机标定</h1>
+        <h1>标定工具</h1>
 
         <nav class="tabs" aria-label="标定类型">
             <a href="{{ url_for('local_axis_setup_page') }}">泊位坐标系建立</a>
@@ -85,31 +85,27 @@
                 <h2>天线选择</h2>
 
                 <div class="form-row">
-                    <label>选择用于计算回转中心 X、Y 的天线（顶部天线）:</label>
-                    <select name="xy_ant" id="xy_ant">
-                        <option value="Ant1">Ant1 — 固定端右侧</option>
-                        <option value="Ant2" selected>Ant2 — 顶部天线</option>
-                        <option value="Ant3">Ant3 — 固定端中间</option>
-                        <option value="Ant4">Ant4 — 活动端</option>
+                    <label for="antenna_count">天线数量:</label>
+                    <select id="antenna_count" name="antenna_count">
+                        <option value="1">1 个天线</option>
+                        <option value="2">2 个天线</option>
+                        <option value="3">3 个天线</option>
+                        <option value="4" selected>4 个天线</option>
+                        <option value="5">5 个天线</option>
+                        <option value="6">6 个天线</option>
+                        <option value="7">7 个天线</option>
+                        <option value="8">8 个天线</option>
                     </select>
                 </div>
 
                 <div class="form-row">
+                    <label for="xy_ant">选择用于计算回转中心 X、Y 的天线:</label>
+                    <select name="xy_ant" id="xy_ant"></select>
+                </div>
+
+                <div class="form-row">
                     <label>选择用于计算回转中心 Z 的天线（可多选）:</label>
-                    <div class="checkbox-group" id="z_ants_group">
-                        <label class="checkbox-label">
-                            <input type="checkbox" name="z_ant_1" value="Ant1"> Ant1 — 固定端右侧
-                        </label>
-                        <label class="checkbox-label">
-                            <input type="checkbox" name="z_ant_2" value="Ant2"> Ant2 — 顶部天线
-                        </label>
-                        <label class="checkbox-label">
-                            <input type="checkbox" name="z_ant_3" value="Ant3" checked> Ant3 — 固定端中间
-                        </label>
-                        <label class="checkbox-label">
-                            <input type="checkbox" name="z_ant_4" value="Ant4"> Ant4 — 活动端
-                        </label>
-                    </div>
+                    <div class="checkbox-group" id="z_ants_group"></div>
                     <span class="hint">单个天线：取其俯仰中心 Z 值。多个天线：取平均值。</span>
                 </div>
             </section>
@@ -150,33 +146,40 @@
         // 格式切换 → 显示/隐藏转换矩阵和高程差
         document.getElementById('gnss_format').addEventListener('change', updateFormatVisibility);
 
+        function buildAntennaHint(isWgs84, count) {
+            const suffix = isWgs84 ? ['lat', 'lon', 'alt'] : ['x', 'y', 'z'];
+            const firstCols = suffix.map(s => `Ant1_${s}`).join(', ');
+            if (count <= 1) {
+                return `列包含 ${firstCols}`;
+            }
+            return `列包含 ${firstCols}, ..., Ant${count}_${suffix[2]}`;
+        }
+
         function updateFormatVisibility() {
             const fmt = document.getElementById('gnss_format').value;
             const isWgs84 = (fmt === 'wgs84');
             document.getElementById('transform_matrix_section').style.display = isWgs84 ? 'block' : 'none';
             document.getElementById('undo_section').style.display = isWgs84 ? 'block' : 'none';
 
-            // 更新文件提示
-            const latHint = '列包含 Ant1_lat, Ant1_lon, Ant1_alt, Ant2_lat, ...';
-            const localHint = '列包含 Ant1_x, Ant1_y, Ant1_z, Ant2_x, ...';
+            const count = Number(document.getElementById('antenna_count').value) || 4;
+            const colHint = buildAntennaHint(isWgs84, count);
             document.getElementById('slewing_hint').textContent = isWgs84
-                ? '不同回转角度下的 GNSS 数据，' + latHint
-                : '不同回转角度下的局部坐标数据，' + localHint;
+                ? '不同回转角度下的 GNSS 数据，' + colHint
+                : '不同回转角度下的局部坐标数据，' + colHint;
             document.getElementById('luffing_hint').textContent = isWgs84
-                ? '不同俯仰角度下的 GNSS 数据，' + latHint
-                : '不同俯仰角度下的局部坐标数据，' + localHint;
+                ? '不同俯仰角度下的 GNSS 数据，' + colHint
+                : '不同俯仰角度下的局部坐标数据，' + colHint;
         }
 
-        // 页面加载时初始化
-        updateFormatVisibility();
-
-        // ===== 串口采集回转/俯仰数据序列 =====
+        // ===== 串口采集回转/俯仰数据序列 & 动态天线数量 =====
         const serialCaptures = {
             slewing: null, // { ant, count, csvText }
             luffing: null,
         };
 
+        const antennaCountSelect = document.getElementById('antenna_count');
         const xyAntSelect = document.getElementById('xy_ant');
+        const zAntsGroup = document.getElementById('z_ants_group');
         const slewingAntLabel = document.getElementById('serial_slewing_ant_label');
         const luffingAntSelect = document.getElementById('serial_luffing_ant');
         const slewingInput = document.getElementById('slewing_file');
@@ -189,9 +192,74 @@
                 luffingAntSelect.value = checkedZ.value;
             }
         }
+
+        function rebuildAntennaControls() {
+            const count = Math.max(1, Number(antennaCountSelect.value) || 4);
+            const allowed = Array.from({ length: count }, (_, idx) => `Ant${idx + 1}`);
+
+            const prevXy = xyAntSelect.value;
+            const prevLuffing = luffingAntSelect.value;
+            const prevCheckedZ = new Set(
+                Array.from(document.querySelectorAll('input[name^="z_ant_"]:checked')).map(cb => cb.value)
+            );
+
+            // 1. 重建 XY 天线选项
+            xyAntSelect.innerHTML = '';
+            allowed.forEach(ant => {
+                const opt = document.createElement('option');
+                opt.value = ant;
+                opt.textContent = ant;
+                xyAntSelect.appendChild(opt);
+            });
+            xyAntSelect.value = allowed.includes(prevXy)
+                ? prevXy
+                : (allowed.includes('Ant2') ? 'Ant2' : 'Ant1');
+
+            // 2. 重建 Z 天线多选框
+            zAntsGroup.innerHTML = '';
+            const keptZ = allowed.filter(a => prevCheckedZ.has(a));
+            const fallbackZ = allowed.includes('Ant3') ? 'Ant3' : 'Ant1';
+            allowed.forEach((ant, idx) => {
+                const label = document.createElement('label');
+                label.className = 'checkbox-label';
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.name = `z_ant_${idx + 1}`;
+                cb.value = ant;
+                cb.checked = keptZ.length > 0 ? keptZ.includes(ant) : (ant === fallbackZ);
+                cb.addEventListener('change', syncDefaultAntLabels);
+                label.appendChild(cb);
+                label.appendChild(document.createTextNode(' ' + ant));
+                zAntsGroup.appendChild(label);
+            });
+
+            // 3. 重建串口俯仰目标天线下拉
+            luffingAntSelect.innerHTML = '';
+            allowed.forEach(ant => {
+                const opt = document.createElement('option');
+                opt.value = ant;
+                opt.textContent = ant;
+                luffingAntSelect.appendChild(opt);
+            });
+            luffingAntSelect.value = allowed.includes(prevLuffing)
+                ? prevLuffing
+                : (allowed.includes('Ant3') ? 'Ant3' : 'Ant1');
+
+            // 4. 若串口缓存的天线超出新数量范围则清理
+            ['slewing', 'luffing'].forEach(kind => {
+                if (serialCaptures[kind] && !allowed.includes(serialCaptures[kind].ant)) {
+                    serialCaptures[kind] = null;
+                    updateCaptureUI(kind);
+                }
+            });
+
+            syncDefaultAntLabels();
+            updateFormatVisibility();
+        }
+
+        antennaCountSelect.addEventListener('change', rebuildAntennaControls);
         xyAntSelect.addEventListener('change', syncDefaultAntLabels);
-        document.querySelectorAll('input[name^="z_ant_"]').forEach(cb => cb.addEventListener('change', syncDefaultAntLabels));
-        syncDefaultAntLabels();
+        rebuildAntennaControls();
 
         function buildAntennaCsv(antName, items) {
             const lines = [`${antName}_lat,${antName}_lon,${antName}_alt`];

@@ -5,10 +5,23 @@
 - 回转数据：拟合 2D 圆 → 回转中心 (X, Y)、半径、顶部天线高度
 - 俯仰数据：拟合 3D 圆 (PCA) → 俯仰中心 Z
 """
+import re
 import numpy as np
 import pandas as pd
 
 from .transform import transform_blh_to_ecef
+
+
+def _detect_antennas(df, suffix):
+    """按编号升序扫描 DataFrame 中包含指定后缀的所有天线名称（如 Ant1, Ant2, ...）"""
+    pattern = re.compile(rf'^(Ant(\d+))_{re.escape(suffix)}$')
+    found = []
+    for col in df.columns:
+        m = pattern.match(str(col).strip())
+        if m:
+            found.append((int(m.group(2)), m.group(1)))
+    found.sort(key=lambda item: item[0])
+    return [name for _, name in found]
 
 
 def fit_circle_2d(x, y):
@@ -73,7 +86,7 @@ def fit_circle_3d(points):
 
 def _convert_antenna_columns_local(df):
     """
-    将 DataFrame 中 Ant1~Ant4 的局部坐标列重命名为统一 pier 列。
+    将 DataFrame 中所有天线的局部坐标列重命名为统一 pier 列。
 
     期望列名格式: Ant1_x, Ant1_y, Ant1_z, Ant2_x, ...
 
@@ -83,14 +96,16 @@ def _convert_antenna_columns_local(df):
     Returns:
         df: 添加了 AntN_pier_x/y/z 列的 DataFrame
     """
-    for ant in ['Ant1', 'Ant2', 'Ant3', 'Ant4']:
+    antennas = _detect_antennas(df, 'x')
+    if not antennas:
+        raise ValueError("未在局部坐标数据中找到天线列（期望格式如 Ant1_x, Ant1_y, Ant1_z）")
+
+    for ant in antennas:
         x_col = f'{ant}_x'
         y_col = f'{ant}_y'
         z_col = f'{ant}_z'
-
-        # 检查列是否存在
-        if x_col not in df.columns:
-            continue
+        if y_col not in df.columns or z_col not in df.columns:
+            raise ValueError(f"{ant} 缺少完整坐标列，需要 {x_col}, {y_col}, {z_col}")
 
         df[f'{ant}_pier_x'] = df[x_col].astype(float)
         df[f'{ant}_pier_y'] = df[y_col].astype(float)
@@ -101,7 +116,7 @@ def _convert_antenna_columns_local(df):
 
 def _convert_antenna_columns_blh(df, T_inv, undo=11.9):
     """
-    将 DataFrame 中 Ant1~Ant4 的 BLH 列转换为泊位局部坐标。
+    将 DataFrame 中所有天线的 BLH 列转换为泊位局部坐标。
 
     期望列名格式: Ant1_lat, Ant1_lon, Ant1_alt, Ant2_lat, ...
 
@@ -113,29 +128,31 @@ def _convert_antenna_columns_blh(df, T_inv, undo=11.9):
     Returns:
         df: 添加了 AntN_pier_x/y/z 列的 DataFrame
     """
-    for ant in ['Ant1', 'Ant2', 'Ant3', 'Ant4']:
+    antennas = _detect_antennas(df, 'lat')
+    if not antennas:
+        raise ValueError("未在经纬度数据中找到天线列（期望格式如 Ant1_lat, Ant1_lon, Ant1_alt）")
+
+    for ant in antennas:
         lat_col = f'{ant}_lat'
         lon_col = f'{ant}_lon'
         alt_col = f'{ant}_alt'
-
-        # 检查列是否存在
-        if lat_col not in df.columns:
-            continue
+        if lon_col not in df.columns or alt_col not in df.columns:
+            raise ValueError(f"{ant} 缺少完整经纬度列，需要 {lat_col}, {lon_col}, {alt_col}")
 
         pier_x = []
         pier_y = []
         pier_z = []
 
         for _, row in df.iterrows():
-            B = row[lat_col]
-            L = row[lon_col]
-            H = row[alt_col] + undo
+            B = float(row[lat_col])
+            L = float(row[lon_col])
+            H = float(row[alt_col]) + undo
 
-            x, y, z = transform_blh_to_ecef(B, L, H)
-            if x is None:
+            ecef = transform_blh_to_ecef(B, L, H)
+            if ecef is None:
                 raise ValueError(f"{ant}: 无效的经纬度 B={B}, L={L}")
 
-            p_homo = np.array([x, y, z, 1])
+            p_homo = np.array([ecef[0], ecef[1], ecef[2], 1.0])
             p_pier = T_inv @ p_homo
             pier_x.append(p_pier[0])
             pier_y.append(p_pier[1])
@@ -196,7 +213,11 @@ def process_slewing_data(csv_path, ant_name, gnss_format='wgs84', T_inv=None, un
     """
     df = _load_and_convert(csv_path, gnss_format, T_inv, undo)
 
-    x = df[f'{ant_name}_pier_x'].values
+    x_col = f'{ant_name}_pier_x'
+    if x_col not in df.columns:
+        raise ValueError(f"列 {ant_name} 不存在，请确认回转数据包含 {ant_name} 的坐标")
+
+    x = df[x_col].values
     y = df[f'{ant_name}_pier_y'].values
     z = df[f'{ant_name}_pier_z'].values
 

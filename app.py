@@ -112,8 +112,8 @@ def posture_calib_calculate():
 
         # 获取参数
         gnss_format = request.form.get('gnss_format', 'wgs84')
-        xy_ant = request.form.get('xy_ant', 'Ant2')
-        z_ants_str = request.form.get('z_ants', 'Ant2')
+        xy_ant = request.form.get('xy_ant', 'Ant1')
+        z_ants_str = request.form.get('z_ants', 'Ant1')
         z_ants = [a.strip() for a in z_ants_str.split(',') if a.strip()]
 
         if not z_ants:
